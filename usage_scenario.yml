@@ -1,0 +1,93 @@
+---
+name: SoftVet panel y reportes (version __GMT_VAR_VERSION__)
+author: Equipo 8
+description: Recorrido de inicio de sesion y panel, agenda, historia clinica y reportes con 3 usuarios virtuales contra el backend de SoftVet.
+
+services:
+  db:
+    image: ghcr.io/sistema-gestion-clinico-veterinario/medicion-db:__GMT_VAR_VERSION__
+    cpus: 1
+    mem_limit: 2G
+    healthcheck:
+      test: pg_isready -U postgres -d app
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 5s
+
+  backend:
+    image: ghcr.io/sistema-gestion-clinico-veterinario/medicion-backend:__GMT_VAR_VERSION__
+    cpus: 1
+    mem_limit: 1G
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/app
+      DB_USERNAME: postgres
+      DB_PASSWORD: medicion
+      DB_SSL_MODE: disable
+      DB_POOL_MAX_SIZE: 10
+      DB_POOL_MIN_IDLE: 2
+      JPA_DDL_AUTO: none
+      FLYWAY_ENABLED: false
+      JWT_PRIVATE_KEY: file:/app/keys/private_key.pem
+      JWT_PUBLIC_KEY: file:/app/keys/public_key.pem
+      SUPABASE_URL: http://supabase-desactivado.local
+      SUPABASE_SERVICE_ROLE_KEY: desactivado
+      SUPABASE_BUCKET: desactivado
+      MAIL_HOST: 127.0.0.1
+      MAIL_PORT: 2525
+      MAIL_USERNAME: desactivado
+      MAIL_PASSWORD: desactivado
+      MAIL_FROM: medicion@softvet.local
+      MANAGEMENT_HEALTH_MAIL_ENABLED: false
+      APP_URL: http://localhost
+      CORS_ALLOWED_ORIGINS: http://localhost
+      JAVA_OPTS: -Xmx512m -XX:+UseSerialGC -Xss512k -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:MaxDirectMemorySize=32m
+      RATE_LIMIT_LOGIN_PER_MINUTE: 1000
+      RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_15_MINUTES: 1000
+      COOKIE_SECURE: false
+      COOKIE_SAME_SITE: Lax
+      TRUSTED_PROXY_COUNT: 1
+      SWAGGER_ENABLED: false
+      REMINDERS_CRON: 0 0 0 1 1 *
+      IA_RADIOGRAFIA_URL: http://ia-desactivada.local
+      IA_LABORATORIO_URL: http://ia-desactivada.local
+      IA_DIAGNOSTICO_URL: http://ia-desactivada.local
+
+  k6:
+    image: grafana/k6:2.4.0
+    cpus: 1
+    mem_limit: 512M
+    entrypoint: sleep 100000
+    volumes:
+      - ./k6/escenario.js:/escenario.js:ro
+
+flow:
+  - name: Esperar al backend
+    container: k6
+    commands:
+      - type: console
+        shell: sh
+        shell-options: []
+        command: until wget -q -O /dev/null http://backend:8080/api/v1/actuator/health; do sleep 2; done
+        note: Espera a que el backend responda
+
+  - name: Calentamiento
+    container: k6
+    commands:
+      - type: console
+        shell: sh
+        shell-options: []
+        command: k6 run --quiet -e BASE_URL=http://backend:8080 -e SLUG=clinica-medicion -e USUARIO=medicion -e CLAVE=medicion-gmt -e COMPANY_ID=1 -e VUS=3 -e ITER=3 -e SALIDA=/tmp/calentamiento.json /escenario.js
+        note: Calentamiento descartado
+
+  - name: Medicion
+    container: k6
+    commands:
+      - type: console
+        shell: sh
+        shell-options: []
+        command: k6 run --quiet -e BASE_URL=http://backend:8080 -e SLUG=clinica-medicion -e USUARIO=medicion -e CLAVE=medicion-gmt -e COMPANY_ID=1 -e VUS=3 -e ITER=8 -e SALIDA=/tmp/medicion.json /escenario.js
+        note: Carga fija de 3 usuarios por 8 iteraciones

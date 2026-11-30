@@ -1,0 +1,18 @@
+FROM postgres:16
+
+ENV PGDATA=/var/lib/postgresql/datos
+
+RUN --mount=type=bind,source=base.dump,target=/tmp/base.dump \
+    set -eux; \
+    mkdir -p "$PGDATA"; \
+    chown postgres:postgres "$PGDATA"; \
+    chmod 700 "$PGDATA"; \
+    su postgres -c "initdb -D $PGDATA -U postgres --auth=trust --encoding=UTF8 --locale=en_US.utf8"; \
+    echo "host all all all trust" >> "$PGDATA/pg_hba.conf"; \
+    echo "listen_addresses = '*'" >> "$PGDATA/postgresql.conf"; \
+    echo "max_connections = 100" >> "$PGDATA/postgresql.conf"; \
+    su postgres -c "pg_ctl -D $PGDATA -o '-c listen_addresses=' -w start"; \
+    su postgres -c "createdb app"; \
+    su postgres -c "pg_restore -d app --no-owner /tmp/base.dump"; \
+    su postgres -c "psql -d app -c ANALYZE"; \
+    su postgres -c "pg_ctl -D $PGDATA -m fast -w stop"
