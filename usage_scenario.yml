@@ -71,7 +71,7 @@ flow:
       - type: console
         shell: sh
         shell-options: []
-        command: until wget -q -O /dev/null http://backend:8080/api/v1/actuator/health; do sleep 2; done
+        command: i=0; until env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY wget -q -O /dev/null http://backend:8080/api/v1/actuator/health; do i=$((i+1)); [ $i -ge 240 ] && exit 1; sleep 2; done
         note: Espera a que el backend responda
 
   - name: Calentamiento
